@@ -166,6 +166,9 @@ python3 -m unittest discover -s tests -p 'test_*.py' -v
   synthetic OpenTrack UDP packets; all five were forwarded unchanged
   (`yaw=12.50, pitch=-3.25, roll=4.75`). Live G3 hardware was not modified or
   driven by this test.
+* **Capture tools:** a second G2 live smoke run with new `--print-rate 2 --csv`
+  output delivered 400 UDP packets in 2.01 s (~199.4 Hz), printed 2 Hz pose
+  lines and wrote 401 CSV lines (header + 400 samples).
 * Offline suite: **15/15 tests pass**, including end-to-end fake G2 TCP,
   G3/OpenTrack UDP input loops, CSV/print capture and the offline GFLY decoder.
 
