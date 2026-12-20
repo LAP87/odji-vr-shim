@@ -149,6 +149,23 @@ transport or sender** yet; live video injection still requires the stock-like
 USB composition (`rndis,mass_storage,bulk,acm,adb`, currently untested on the
 rooted diagnostic unit) and a keepalive that does not interrupt Virtual Flight.
 
+## Rootless G2 acquisition status (offline survey)
+
+No verified rootless G2 pose path exists yet. The offline survey found that
+G2 `dji_blackbox` creates a generic DUSS file-transfer server `0x00/0x2A`
+(`FILE_TRANS_OP_SEND_REQUEST`) reachable from stock MI04:
+
+* Plaintext requests are restricted to six allowlisted paths; `/blackbox/gls_flyctrl/GFLY*.DAT` is **not** allowlisted.
+* Setting the extension flag `0x04` passes the broad `/blackbox/` filter, but on production builds (`mp_state=production`, `secure_debug=0`) it triggers LOGH/AES export encryption; no public G2 key/decrypt is known.
+* G2 has no `log_export` config/trans-mode, so it uses untested normal DUSS sender/ack events rather than G3's raw `0x2112adde` TRANS stream.
+* The server returns a whole-file snapshot, not a tail/live 200 Hz pose stream; the 300 s M7 window still applies.
+
+`odji_vr_shim.g2_file` provides the clean-room request builder, stock path-filter
+model, export classifier (`LOGH` vs plaintext/JSON/GFLY) and PC ack helpers for
+offline tests and a future read-only stock-MI04 bench check. **Do not remove
+`/data/enable_uvc`** on a rooted bench G2 (build 10.00.81.84) to test stock
+mode; that would likely lose root permanently.
+
 ## Offline GFLY decoder
 
 `odji_vr_shim.gfly` is the dependency-free GFLY `*.DAT` decoder used during
@@ -181,6 +198,7 @@ This builds both G2 device binaries (`device/g2/out/gfly_shim` and
 | `odji_vr_shim/gfly.py` | Offline GFLY `*.DAT` decoder (`summary`/`last`/`text`) |
 | `odji_vr_shim/axis_calibrate.py` | Guided physical axis/sign calibration over the G2 Q-line stream |
 | `odji_vr_shim/g2_vf.py` | Clean-room G2 Virtual Flight DUML/video protocol codec (offline; no USB transport) |
+| `odji_vr_shim/g2_file.py` | Rootless-survey helper: G2 blackbox `0x00/0x2A` request builder, path-filter model, LOGH classifier |
 | `device/g2/gfly_shim.c` | Root G2 helper: GFLY `0x4A4D` decoder and localhost TCP server |
 | `device/g2/gfly_live.c` | Diagnostic G2 helper: tail one GFLY file and print `Q` lines |
 | `device/g2/gfly_keepalive.sh` | Optional single-reference `fg_pm` M7 keepalive (`start`/`stop`/`status`) |
@@ -220,9 +238,10 @@ python3 -m unittest discover -s tests -p 'test_*.py' -v
   real `eyepiece-pc 0.4.0` -> `odji-vr-shim g3` at 100.0 Hz (503 poses / 5.020 s)
   and `odji-vr-shim` -> `eyepiece-xr` emitted valid 376-byte Monado packets.
   Actual G3 hardware remains stock/read-only and was not driven.
-* Offline suite: **21/21 tests pass**, including end-to-end fake G2 TCP,
+* Offline suite: **25/25 tests pass**, including end-to-end fake G2 TCP,
   G3/OpenTrack UDP input loops, CSV/print capture, the offline GFLY decoder,
-  axis-calibration math and the G2 Virtual Flight protocol codec.
+  axis-calibration math, the G2 Virtual Flight protocol codec and the G2
+  blackbox file-request/path-filter model.
 
 ## Known limitations and licensing
 
@@ -231,8 +250,10 @@ python3 -m unittest discover -s tests -p 'test_*.py' -v
   `/system` write is involved.
 * M7 auto-disable (~300 s) is avoided by holding one `fg_pm` reference
   (`gfly_keepalive.sh`); a clean exclusive run crossing the real 300 s timer
-  with the held reference, visual UI assessment, and rootless G2 acquisition
-  remain open.
+  with the held reference and visual UI assessment remain open.
+* Rootless G2 pose is unsolved: stock MI04 file export is blocked by the
+  plaintext allowlist + production LOGH encryption and is snapshot-only; a
+  live read-only stock-MI04 test and G2 key/stream work would be required.
 * Quaternion axis/sign mapping was validated from gravity (body-to-world) and
   the ZYX Euler formulas match the G3 eyepiece convention; physical axis
   calibration is provided by `axis_calibrate.py` but still needs a human bench
