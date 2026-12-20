@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "odji-vr-shim"
+version = "0.1.0"
+description = "Unified head-tracking pose bridge for DJI Goggles 2 (GFLY) and Goggles 3 (OpenTrack UDP)"
+readme = "README.md"
+requires-python = ">=3.10"
+license = {text = "MIT"}
+
+[project.scripts]
+odji-vr-shim = "odji_vr_shim.cli:main"
+
+[tool.setuptools]
+packages = ["odji_vr_shim"]

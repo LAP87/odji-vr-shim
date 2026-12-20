@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+*.so
+/device/g2/out/
+/dist/
+/build/
+*.egg-info/
