@@ -46,6 +46,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_g2 = sub.add_parser("g2", help="read pose from G2 device/g2/gfly_shim over TCP")
     p_g2.add_argument("--g2-host", default="127.0.0.1", help="G2 TCP forward host (default: 127.0.0.1)")
     p_g2.add_argument("--g2-port", type=int, default=39531, help="G2 TCP forward port (default: 39531)")
+    p_g2.add_argument(
+        "--recenter-frame",
+        choices=("world", "body"),
+        default="world",
+        help="quaternion recenter delta frame: world (q*conj(q_ref), default) or reference body (conj(q_ref)*q)",
+    )
     _add_output_options(p_g2, recenter_default=True)
 
     for name in ("g3", "udp"):
@@ -69,6 +75,7 @@ def main(argv: list[str] | None = None) -> int:
         yaw_sign=-1 if args.invert_yaw else 1,
         pitch_sign=-1 if args.invert_pitch else 1,
         roll_sign=-1 if args.invert_roll else 1,
+        recenter_frame=getattr(args, "recenter_frame", "world"),
     )
     stop = threading.Event()
 

@@ -109,6 +109,35 @@ class ProcessorTests(unittest.TestCase):
         out = proc.process_g2(q)
         self.assertAlmostEqual(out.yaw, 30.0, places=4)
 
+    def test_world_and_body_recenter_frames_on_tilted_reference(self):
+        def from_ypr(yaw: float, pitch: float, roll: float):
+            y, p, r = (math.radians(v) / 2.0 for v in (yaw, pitch, roll))
+            cy, sy = math.cos(y), math.sin(y)
+            cp, sp = math.cos(p), math.sin(p)
+            cr, sr = math.cos(r), math.sin(r)
+            return quat_mul(
+                quat_mul((cy, 0.0, 0.0, sy), (cp, 0.0, sp, 0.0)),
+                (cr, sr, 0.0, 0.0),
+            )
+
+        q_ref = from_ypr(174.8, -76.9, -88.7)
+        q_cur = quat_mul(from_ypr(0.9, 0.0, 0.0), q_ref)
+
+        world = PoseProcessor(recenter=True, recenter_frame="world")
+        self.assertAlmostEqual(world.process_g2(q_ref).yaw, 0.0, places=5)
+        out_world = world.process_g2(q_cur)
+        self.assertAlmostEqual(out_world.yaw, 0.9, places=4)
+        self.assertAlmostEqual(out_world.pitch, 0.0, places=4)
+        self.assertAlmostEqual(out_world.roll, 0.0, places=4)
+
+        body = PoseProcessor(recenter=True, recenter_frame="body")
+        body.process_g2(q_ref)
+        out_body = body.process_g2(q_cur)
+        self.assertAlmostEqual(out_body.roll, 0.877, places=2)
+        self.assertAlmostEqual(out_body.yaw, 0.0, places=1)
+        with self.assertRaises(ValueError):
+            PoseProcessor(recenter_frame="bogus")
+
     def test_euler_recenter_and_signs(self):
         proc = PoseProcessor(recenter=True, yaw_sign=-1, pitch_sign=1, roll_sign=1)
         start = proc.process_euler(100.0, 10.0, 5.0)

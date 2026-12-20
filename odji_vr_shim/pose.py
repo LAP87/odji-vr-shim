@@ -6,9 +6,11 @@ zero; angles are degrees with the eyepiece convention (positive yaw right,
 positive pitch up, positive roll right ear down).
 
 Goggles 2 orientation arrives from the GFLY 0x4A4D record as a Hamilton
-quaternion ``(w, x, y, z)``.  Recentering uses
-``q_rel = conjugate(q_ref) * q_current`` and the ZYX Euler extraction matches
-the formulas used by the G3 eyepiece bridge.
+quaternion ``(w, x, y, z)``.  Recentering defaults to the world-frame delta
+``q_rel = q_current * conjugate(q_ref)`` so an upright yaw stays yaw even when
+the reference pose is tilted; ``--recenter-frame body`` selects the reference
+body-frame delta ``conjugate(q_ref) * q_current``.  The ZYX Euler extraction
+matches the formulas used by the G3 eyepiece bridge.
 """
 
 from __future__ import annotations
@@ -165,8 +167,12 @@ class PoseProcessor:
         yaw_sign: int = 1,
         pitch_sign: int = 1,
         roll_sign: int = 1,
+        recenter_frame: str = "world",
     ) -> None:
+        if recenter_frame not in ("world", "body"):
+            raise ValueError("recenter_frame must be 'world' or 'body'")
         self.recenter = recenter
+        self.recenter_frame = recenter_frame
         self.signs = (yaw_sign, pitch_sign, roll_sign)
         self.q_ref: tuple[float, float, float, float] | None = None
         self.euler_ref: tuple[float, float, float] | None = None
@@ -193,7 +199,10 @@ class PoseProcessor:
             self.q_ref = q
             return self._finish(0.0, 0.0, 0.0)
         if self.recenter and self.q_ref is not None:
-            q = quat_mul(quat_conj(self.q_ref), q)
+            if self.recenter_frame == "world":
+                q = quat_mul(q, quat_conj(self.q_ref))
+            else:
+                q = quat_mul(quat_conj(self.q_ref), q)
         p = quat_to_ypr(q)
         return self._finish(p.yaw, p.pitch, p.roll)
 

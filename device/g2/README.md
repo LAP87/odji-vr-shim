@@ -49,16 +49,28 @@ The stream starts with a line such as:
 Q 4260000000 1109.375 g -0.003 -0.001 -0.005 a -0.541 0.147 -0.830 q 0.783684 0.098404 -0.276054 0.547677 e -10.141 -32.715 72.879 t 30.29
 ```
 
-The G2 M7/ICC window auto-disables after ~300 s on the bench. To keep the log
-active, an optional root loop restarts `dji_glasses` every ~40 s:
+The G2 M7/ICC window auto-disables after ~300 s on the bench. `dji_glasses`
+holds an `fg_pm` runtime-PM reference and calls `fg_rpm_off_sync_suspend()` when
+its ~300 s timer expires; when the last reference drops, M7/ICC suspends and
+GFLY stops. The optional lightweight keepalive holds one extra reference via
+the standard sysfs runtime-PM knob, without restarting `dji_glasses`:
 
 ```sh
 adb -t "$G2" push device/g2/gfly_keepalive.sh /data/local/tmp/odji-ht/
-adb -t "$G2" shell 'chmod 755 /data/local/tmp/odji-ht/gfly_keepalive.sh; /data/local/tmp/odji-ht/gfly_keepalive.sh 40 &'
+adb -t "$G2" shell 'chmod 755 /data/local/tmp/odji-ht/gfly_keepalive.sh; /data/local/tmp/odji-ht/gfly_keepalive.sh start'
+adb -t "$G2" shell '/data/local/tmp/odji-ht/gfly_keepalive.sh status'
+# release when finished (restores power/control=auto)
+adb -t "$G2" shell '/data/local/tmp/odji-ht/gfly_keepalive.sh stop'
 ```
 
-This keepalive was verified in OpenDJI to keep the same GFLY session growing
-for 579 s with 200 Hz records and no sample gaps; it may transiently affect
-UI/display state and was not visually assessed. Stop the helper/keepalive via
-`adb shell` process management when finished; it writes nothing to firmware or
-`/system`.
+A 330 s bench capture with one held reference delivered 66,001 samples at
+199.9998 Hz with no tick gap >6 ms, keeping ICC OPEN and GFLY growing while
+the `fg_pm` usage count stayed at 2. The real 300 s timer-crossing run still
+needs an exclusive G2 session. The older approach of restarting `dji_glasses`
+every ~40 s kept GFLY alive for 579 s but SIGKILLs the UI each cycle (VOP/input
+teardown ~1.1–1.5 s, likely display blank/flicker and UI reset) and leaks one
+`fg_pm` reference per restart, so avoid it except as a fallback.
+
+The helper polls the GFLY file at EOF every 5 ms; host arrival shows bursts
+(up to ~47 ms without extra ADB load) even though device tick timestamps are
+clean 200 Hz. Keep ADB load low for best jitter.

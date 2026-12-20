@@ -24,10 +24,12 @@ G3: tinkerglass/eyepiece-pc --OpenTrack UDP------------> odji-vr-shim --+--> Ope
                                                                         +--> eyepiece-xr/Monado 4243
 ```
 
-The host bridge also provides quaternion recentering for G2
-(`q_rel = conjugate(q_ref) * q_current`), Euler recentering for UDP input,
-optional sign inversion (`--invert-yaw`, `--invert-pitch`, `--invert-roll`) and
-recentering on `SIGUSR1`.
+The host bridge also provides quaternion recentering for G2 (default
+world-frame delta `q_rel = q_current * conjugate(q_ref)`, with
+`--recenter-frame body` for the reference-body delta `conjugate(q_ref) *
+q_current`), Euler recentering for UDP input, optional sign inversion
+(`--invert-yaw`, `--invert-pitch`, `--invert-roll`) and recentering on
+`SIGUSR1`.
 
 ## Quick start — Goggles 2
 
@@ -54,10 +56,19 @@ The first valid G2 quaternion becomes the zero reference; send `SIGUSR1` to the
 bridge to recenter (for example `pkill -USR1 -f 'odji_vr_shim g2'`).
 
 The M7/ICC window on the G2 build tested in OpenDJI auto-disables after about
-300 s. An optional keepalive loop (`device/g2/gfly_keepalive.sh`) restarts
-`dji_glasses` every ~40 s; OpenDJI verified a continuous 579 s GFLY session
-with this approach. It may transiently disturb UI/display state — test before
-relying on it for flight.
+300 s because `dji_glasses` drops its `fg_pm` runtime-PM reference. The optional
+lightweight keepalive holds one extra reference without restarting the UI:
+
+```sh
+adb -t "$G2" push device/g2/gfly_keepalive.sh /data/local/tmp/odji-ht/
+adb -t "$G2" shell 'chmod 755 /data/local/tmp/odji-ht/gfly_keepalive.sh; /data/local/tmp/odji-ht/gfly_keepalive.sh start'
+# release when finished (restores power/control=auto)
+adb -t "$G2" shell '/data/local/tmp/odji-ht/gfly_keepalive.sh stop'
+```
+
+The older `dji_glasses` restart loop kept GFLY alive for 579 s in earlier tests
+but tears down display/input state on every restart and leaks one `fg_pm`
+reference per SIGKILL; prefer the single-reference keepalive.
 
 ## Quick start — Goggles 3
 
@@ -97,6 +108,7 @@ options:
 |---|---|
 | `--output-host`, `--output-port` | OpenTrack UDP destination (default `127.0.0.1:4242`; use port 4243 for `eyepiece-xr`) |
 | `--recenter` / `--no-recenter` | Auto-zero on first valid sample (default on for G2, off for G3/UDP) |
+| `--recenter-frame world\|body` | G2 quaternion delta frame (default `world`: `q*conj(q_ref)`; `body`: `conj(q_ref)*q`) |
 | `--invert-yaw`, `--invert-pitch`, `--invert-roll` | Flip output signs for axis calibration |
 | `--duration SECONDS` | Stop automatically (handy for tests) |
 | `--csv PATH` | Record every output pose as `host_s,yaw,pitch,roll` |
@@ -111,6 +123,31 @@ python3 -m odji_vr_shim g2 --g2-port 39531 --print-rate 2 --csv /tmp/g2_pose.csv
 
 Send `SIGUSR1` to recenter while running. For G2, `SIGINT`/`SIGTERM` stop
 cleanly; the device helper and `adb forward` are separate processes.
+
+## G2 physical axis calibration
+
+`python3 -m odji_vr_shim.axis_calibrate` connects to the G2 TCP Q-line stream
+and prompts for still, yaw-right (~30°), pitch-up (~20°) and roll-right
+(right ear down ~20°) holds. It records raw quaternions/gyro/accel to CSV and
+reports gravity consistency plus world/body-frame delta angles, flagging signs
+and suggesting `--invert-*` if a commanded axis is reversed:
+
+```sh
+python3 -m odji_vr_shim.axis_calibrate --port 39531 --out /tmp/g2_calib.csv
+```
+
+Wear the goggles upright for meaningful signs. If an axis is swapped rather
+than inverted, code changes are needed.
+
+## G2 Virtual Flight video protocol codec (offline)
+
+`odji_vr_shim.g2_vf` is a clean-room, dependency-free codec for the G2 stock
+Virtual Flight PC video protocol over USB MI04: DUML v1 framing/CRC, heartbeat
+/identity/simulator-mode handshake, the 32-byte video fragment header, 978-byte
+fragments and the tested 56,000-byte frame safety cap. It has **no USB
+transport or sender** yet; live video injection still requires the stock-like
+USB composition (`rndis,mass_storage,bulk,acm,adb`, currently untested on the
+rooted diagnostic unit) and a keepalive that does not interrupt Virtual Flight.
 
 ## Offline GFLY decoder
 
@@ -142,12 +179,14 @@ This builds both G2 device binaries (`device/g2/out/gfly_shim` and
 | `odji_vr_shim/bridge.py` | G2 TCP and OpenTrack UDP input loops, shared UDP output, CSV/print capture |
 | `odji_vr_shim/cli.py` | `odji-vr-shim` command-line interface and signals |
 | `odji_vr_shim/gfly.py` | Offline GFLY `*.DAT` decoder (`summary`/`last`/`text`) |
+| `odji_vr_shim/axis_calibrate.py` | Guided physical axis/sign calibration over the G2 Q-line stream |
+| `odji_vr_shim/g2_vf.py` | Clean-room G2 Virtual Flight DUML/video protocol codec (offline; no USB transport) |
 | `device/g2/gfly_shim.c` | Root G2 helper: GFLY `0x4A4D` decoder and localhost TCP server |
 | `device/g2/gfly_live.c` | Diagnostic G2 helper: tail one GFLY file and print `Q` lines |
-| `device/g2/gfly_keepalive.sh` | Optional G2 `dji_glasses` restart keepalive |
+| `device/g2/gfly_keepalive.sh` | Optional single-reference `fg_pm` M7 keepalive (`start`/`stop`/`status`) |
 | `device/g2/build.sh` | NDK build wrapper for both G2 helpers |
 | `build.sh` | Builds the G2 helpers and runs the test suite |
-| `tests/` | Offline math, GFLY decoder and end-to-end TCP/UDP bridge tests |
+| `tests/` | Offline math/codec, GFLY decoder, calibration and end-to-end TCP/UDP tests |
 
 ## Tests
 
@@ -169,20 +208,44 @@ python3 -m unittest discover -s tests -p 'test_*.py' -v
 * **Capture tools:** a second G2 live smoke run with new `--print-rate 2 --csv`
   output delivered 400 UDP packets in 2.01 s (~199.4 Hz), printed 2 Hz pose
   lines and wrote 401 CSV lines (header + 400 samples).
-* Offline suite: **15/15 tests pass**, including end-to-end fake G2 TCP,
-  G3/OpenTrack UDP input loops, CSV/print capture and the offline GFLY decoder.
+* **G2 characterization (bench, 2026-12-20):** 20 s bridge capture gave 3,999
+  samples (199.9 Hz); direct Q-line capture showed 199.9998 Hz device ticks,
+  quaternion norm `0.99999906..1.00000095`, gravity error mean 0.053° / max
+  0.164°, and raw stationary drift 0.841° over 15 s. A 330 s run with one held
+  `fg_pm` reference (`power/control=on`) produced 66,001 samples / 199.9998 Hz
+  with no tick gap >6 ms and ~0.47°/min raw yaw drift, while `runtime_usage`
+  stayed at 2 and ICC stayed OPEN. Host arrival is bursty (up to ~47 ms without
+  extra ADB load) despite clean device ticks.
+* **G3 host loop (2026-12-20):** a clean-room fake protocol-v4 bridge drove the
+  real `eyepiece-pc 0.4.0` -> `odji-vr-shim g3` at 100.0 Hz (503 poses / 5.020 s)
+  and `odji-vr-shim` -> `eyepiece-xr` emitted valid 376-byte Monado packets.
+  Actual G3 hardware remains stock/read-only and was not driven.
+* Offline suite: **21/21 tests pass**, including end-to-end fake G2 TCP,
+  G3/OpenTrack UDP input loops, CSV/print capture, the offline GFLY decoder,
+  axis-calibration math and the G2 Virtual Flight protocol codec.
 
 ## Known limitations and licensing
 
 * **G2 requires root** to read `/blackbox/gls_flyctrl/` and a way to start the
   helper (for example root ADB). The log path is AP-side; no firmware or
   `/system` write is involved.
-* M7 auto-disable (~300 s) and optional service-restart keepalive are device
-  behavior, not part of the host bridge. A lighter keepalive and rootless G2
-  acquisition remain open research topics.
+* M7 auto-disable (~300 s) is avoided by holding one `fg_pm` reference
+  (`gfly_keepalive.sh`); a clean exclusive run crossing the real 300 s timer
+  with the held reference, visual UI assessment, and rootless G2 acquisition
+  remain open.
 * Quaternion axis/sign mapping was validated from gravity (body-to-world) and
   the ZYX Euler formulas match the G3 eyepiece convention; physical axis
-  calibration and long-term drift still need bench testing with each headset.
+  calibration is provided by `axis_calibrate.py` but still needs a human bench
+  run. Stationary drift was ~0.5°/min yaw on the tilted bench unit; host
+  arrival has 20–47 ms bursts even though device ticks are clean at 200 Hz.
+* G2 stock Virtual Flight video over MI04 requires a composition with MI04 +
+  root ADB (currently `uvc,adb` on the rooted diagnostic unit) and a
+  non-UI-restarting keepalive; the offline protocol codec is included, but live
+  video injection is not implemented/tested here. G2 UVC is outbound debug
+  capture only, not a PC-to-goggles display sink.
+* G3 live hardware pose requires tinkerglass/PC Display to be installed or
+  booted on the G3 (currently stock `adb`-only); host-loop validation used a
+  fake bridge and real `eyepiece-pc`, not G3 hardware.
 * G3 device-side code (tinkerglass) and `eyepiece-pc`/`eyepiece-xr` are
   AGPL-3.0(-or-later) and are **not** included or copied here. This project
   interoperates via the documented OpenTrack UDP packet format.
