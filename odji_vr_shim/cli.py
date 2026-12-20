@@ -30,6 +30,8 @@ def _add_output_options(parser: argparse.ArgumentParser, *, recenter_default: bo
     parser.add_argument("--invert-pitch", action="store_true", help="negate output pitch")
     parser.add_argument("--invert-roll", action="store_true", help="negate output roll")
     parser.add_argument("--duration", type=float, default=0.0, help="stop after N seconds (0 = run until interrupted)")
+    parser.add_argument("--csv", metavar="PATH", help="record output pose (host_s,yaw,pitch,roll) to CSV")
+    parser.add_argument("--print-rate", type=float, default=0.0, metavar="HZ", help="print pose lines to stdout at this rate")
     parser.add_argument("--verbose", action="store_true", help="log connection state and periodic stats")
     parser.add_argument("--stats-interval", type=float, default=5.0, help="verbose stats interval in seconds")
 
@@ -80,7 +82,13 @@ def main(argv: list[str] | None = None) -> int:
             processor.request_recenter()
         signal.signal(signal.SIGUSR1, _on_recenter)
 
-    bridge = Bridge(output_addr, verbose=args.verbose, stats_interval=args.stats_interval)
+    bridge = Bridge(
+        output_addr,
+        verbose=args.verbose,
+        stats_interval=args.stats_interval,
+        csv_path=args.csv,
+        print_rate=args.print_rate,
+    )
     duration = args.duration if args.duration and args.duration > 0 else None
     input_desc = (
         f"G2 TCP {args.g2_host}:{args.g2_port}"

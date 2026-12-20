@@ -1,8 +1,12 @@
+import contextlib
+import io
 import math
 import socket
 import threading
 import time
 import unittest
+from pathlib import Path
+import tempfile
 
 from odji_vr_shim.bridge import Bridge, run_g2, run_udp
 from odji_vr_shim.pose import Pose, PoseProcessor, parse_opentrack_packet
@@ -97,6 +101,24 @@ class BridgeIntegrationTests(unittest.TestCase):
         self.assertGreaterEqual(len(collector.packets), 2)
         self.assertAlmostEqual(collector.packets[-1].yaw, 30.0, places=3)
         self.assertAlmostEqual(collector.packets[-1].pitch, 0.0, places=3)
+
+
+    def test_bridge_csv_and_print_capture(self):
+        collector = _Collector()
+        with tempfile.TemporaryDirectory() as tmp:
+            csv_path = str(Path(tmp) / "pose.csv")
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                bridge = Bridge(("127.0.0.1", collector.port), csv_path=csv_path, print_rate=10000.0)
+                for i in range(3):
+                    bridge.emit(Pose(1.0 * i, -0.5 * i, 0.25 * i))
+                bridge.close()
+            lines = Path(csv_path).read_text(encoding="ascii").splitlines()
+            self.assertEqual(lines[0], "host_s,yaw,pitch,roll")
+            self.assertEqual(len(lines), 4)
+            self.assertIn("yaw=", out.getvalue())
+            self.assertGreaterEqual(len(out.getvalue().splitlines()), 1)
+        collector.close()
 
     def test_g3_udp_to_opentrack_udp(self):
         in_port = _free_udp_port()

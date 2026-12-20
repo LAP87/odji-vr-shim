@@ -1,9 +1,17 @@
-# G2 device-side GFLY tailer
+# G2 device-side GFLY tools
 
 `gfly_shim.c` is the root userspace helper for **DJI Goggles 2 (ZV900)**. It
 follows `/blackbox/gls_flyctrl/latest`, tails the current `GFLY*.DAT` log,
 decodes the 200 Hz `0x4A4D` IMU records and serves newline-delimited `Q` pose
 lines on `127.0.0.1:<port>` for the host bridge in this repository.
+
+`gfly_live.c` is a standalone diagnostic variant: it tails a named `GFLY*.DAT`
+file and prints `Q` lines to stdout for a bounded number of seconds (no TCP
+server). Use it when debugging the GFLY decoder without `adb forward`:
+
+```sh
+adb -t "$G2" shell '/data/local/tmp/odji-ht/gfly_live /blackbox/gls_flyctrl/GFLY045.DAT 3'
+```
 
 The G2 M7 `gls_flyctrl` log record format was reverse engineered in OpenDJI;
 see `findings/protocol/g2-headtracking.md` in the OpenDJI repository.
@@ -14,10 +22,12 @@ see `findings/protocol/g2-headtracking.md` in the OpenDJI repository.
 ANDROID_NDK=/path/to/android-ndk ./device/g2/build.sh
 ```
 
-or directly:
+`build.sh` builds both `gfly_shim` and `gfly_live` into `device/g2/out/`.
+Direct build:
 
 ```sh
 aarch64-linux-android28-clang -O2 -o gfly_shim device/g2/gfly_shim.c -lm
+aarch64-linux-android28-clang -O2 -o gfly_live device/g2/gfly_live.c -lm
 ```
 
 ## Install and run (rooted G2)

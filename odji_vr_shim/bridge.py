@@ -46,13 +46,26 @@ class BridgeStats:
 class Bridge:
     """Shared output stage used by all input adapters."""
 
-    def __init__(self, output_addr: tuple[str, int], *, verbose: bool = False, stats_interval: float = 5.0) -> None:
+    def __init__(
+        self,
+        output_addr: tuple[str, int],
+        *,
+        verbose: bool = False,
+        stats_interval: float = 5.0,
+        csv_path: str | None = None,
+        print_rate: float = 0.0,
+    ) -> None:
         self.output_addr = output_addr
         self.verbose = verbose
         self.stats_interval = stats_interval
         self.stats = BridgeStats(started=time.monotonic())
         self._sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self._last_log = self.stats.started
+        self._print_rate = print_rate if print_rate > 0 else 0.0
+        self._next_print = 0.0
+        self._csv = open(csv_path, "w", encoding="ascii", buffering=1) if csv_path else None
+        if self._csv is not None:
+            self._csv.write("host_s,yaw,pitch,roll\n")
 
     def emit(self, pose: Pose, tick: int | None = None) -> None:
         try:
@@ -66,6 +79,16 @@ class Bridge:
             self.stats.dropped += 1
             if self.verbose:
                 print(f"odji-vr-shim: output send failed: {exc}", file=sys.stderr)
+        now = time.monotonic()
+        elapsed = now - self.stats.started
+        if self._csv is not None:
+            self._csv.write(f"{elapsed:.4f},{pose.yaw:.4f},{pose.pitch:.4f},{pose.roll:.4f}\n")
+        if self._print_rate and elapsed >= self._next_print:
+            print(
+                f"{elapsed:7.3f}s  yaw={pose.yaw:8.2f}  pitch={pose.pitch:8.2f}  roll={pose.roll:8.2f}",
+                flush=True,
+            )
+            self._next_print = elapsed + 1.0 / self._print_rate
         self._maybe_log()
 
     def _maybe_log(self) -> None:
@@ -84,6 +107,9 @@ class Bridge:
 
     def close(self) -> None:
         self._sock.close()
+        if self._csv is not None:
+            self._csv.close()
+            self._csv = None
 
 
 def run_g2(

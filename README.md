@@ -99,22 +99,55 @@ options:
 | `--recenter` / `--no-recenter` | Auto-zero on first valid sample (default on for G2, off for G3/UDP) |
 | `--invert-yaw`, `--invert-pitch`, `--invert-roll` | Flip output signs for axis calibration |
 | `--duration SECONDS` | Stop automatically (handy for tests) |
+| `--csv PATH` | Record every output pose as `host_s,yaw,pitch,roll` |
+| `--print-rate HZ` | Print pose lines to stdout at up to HZ (e.g. `2` for bench readout) |
 | `--verbose` | Log connections and periodic sample/rate/pose stats |
+
+For a live bench readout/roll test:
+
+```sh
+python3 -m odji_vr_shim g2 --g2-port 39531 --print-rate 2 --csv /tmp/g2_pose.csv --duration 25
+```
 
 Send `SIGUSR1` to recenter while running. For G2, `SIGINT`/`SIGTERM` stop
 cleanly; the device helper and `adb forward` are separate processes.
+
+## Offline GFLY decoder
+
+`odji_vr_shim.gfly` is the dependency-free GFLY `*.DAT` decoder used during
+format analysis: it validates `0x55`/CRC8/CRC16 records, applies the
+`tick & 0xff` payload XOR and extracts `0x4A4D`/`0x089C` IMU data, `0x8000`
+text logs and summaries.
+
+```sh
+python3 -m odji_vr_shim.gfly summary /path/to/GFLY045.DAT
+python3 -m odji_vr_shim.gfly last /path/to/GFLY045.DAT -n 5
+python3 -m odji_vr_shim.gfly text /path/to/GFLY045.DAT -n 20
+```
+
+## Building everything
+
+```sh
+ANDROID_NDK=/path/to/android-ndk ./build.sh
+```
+
+This builds both G2 device binaries (`device/g2/out/gfly_shim` and
+`device/g2/out/gfly_live`) and runs the Python test suite.
 
 ## Repository layout
 
 | Path | Role |
 |---|---|
 | `odji_vr_shim/pose.py` | Quaternion/Euler math, recentering, G2 line and OpenTrack packet codecs |
-| `odji_vr_shim/bridge.py` | G2 TCP and OpenTrack UDP input loops, shared UDP output |
+| `odji_vr_shim/bridge.py` | G2 TCP and OpenTrack UDP input loops, shared UDP output, CSV/print capture |
 | `odji_vr_shim/cli.py` | `odji-vr-shim` command-line interface and signals |
+| `odji_vr_shim/gfly.py` | Offline GFLY `*.DAT` decoder (`summary`/`last`/`text`) |
 | `device/g2/gfly_shim.c` | Root G2 helper: GFLY `0x4A4D` decoder and localhost TCP server |
+| `device/g2/gfly_live.c` | Diagnostic G2 helper: tail one GFLY file and print `Q` lines |
 | `device/g2/gfly_keepalive.sh` | Optional G2 `dji_glasses` restart keepalive |
-| `device/g2/build.sh` | NDK build wrapper |
-| `tests/` | Offline math and end-to-end TCP/UDP bridge tests |
+| `device/g2/build.sh` | NDK build wrapper for both G2 helpers |
+| `build.sh` | Builds the G2 helpers and runs the test suite |
+| `tests/` | Offline math, GFLY decoder and end-to-end TCP/UDP bridge tests |
 
 ## Tests
 
@@ -133,8 +166,8 @@ python3 -m unittest discover -s tests -p 'test_*.py' -v
   synthetic OpenTrack UDP packets; all five were forwarded unchanged
   (`yaw=12.50, pitch=-3.25, roll=4.75`). Live G3 hardware was not modified or
   driven by this test.
-* Offline suite: **12/12 tests pass**, including end-to-end fake G2 TCP and
-  G3/OpenTrack UDP input loops.
+* Offline suite: **15/15 tests pass**, including end-to-end fake G2 TCP,
+  G3/OpenTrack UDP input loops, CSV/print capture and the offline GFLY decoder.
 
 ## Known limitations and licensing
 

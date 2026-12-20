@@ -25,4 +25,5 @@ if ! command -v "$CLANG" >/dev/null 2>&1 && [ ! -x "$CLANG" ]; then
     exit 1
 fi
 "$CLANG" -O2 -Wall -Wextra -o "$OUT/gfly_shim" gfly_shim.c -lm
-file "$OUT/gfly_shim"
+"$CLANG" -O2 -Wall -Wextra -o "$OUT/gfly_live" gfly_live.c -lm
+file "$OUT/gfly_shim" "$OUT/gfly_live"
