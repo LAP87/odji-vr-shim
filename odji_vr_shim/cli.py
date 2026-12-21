@@ -52,6 +52,18 @@ def build_parser() -> argparse.ArgumentParser:
         default="world",
         help="quaternion recenter delta frame: world (q*conj(q_ref), default) or reference body (conj(q_ref)*q)",
     )
+    p_g2.add_argument(
+        "--tick-paced",
+        action="store_true",
+        help="pace output by 3.84 MHz device ticks to smooth host arrival bursts",
+    )
+    p_g2.add_argument(
+        "--jitter-ms",
+        type=float,
+        default=60.0,
+        metavar="MS",
+        help="tick-pacing jitter buffer in milliseconds (default: 60; used with --tick-paced)",
+    )
     _add_output_options(p_g2, recenter_default=True)
 
     for name in ("g3", "udp"):
@@ -119,6 +131,8 @@ def main(argv: list[str] | None = None) -> int:
                 host=args.g2_host,
                 port=args.g2_port,
                 duration=duration,
+                tick_paced=bool(getattr(args, "tick_paced", False)),
+                jitter_ms=float(getattr(args, "jitter_ms", 60.0)),
             )
         else:
             stats = run_udp(

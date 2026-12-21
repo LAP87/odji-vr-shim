@@ -9,6 +9,7 @@ import threading
 import time
 from dataclasses import dataclass
 
+from .pace import G2TickPacer
 from .pose import (
     OPENTRACK_SIZE,
     Pose,
@@ -120,9 +121,12 @@ def run_g2(
     host: str = "127.0.0.1",
     port: int = 39531,
     duration: float | None = None,
+    tick_paced: bool = False,
+    jitter_ms: float = 60.0,
 ) -> BridgeStats:
     """Read line-oriented pose data from device/g2/gfly_shim over TCP."""
     deadline = None if duration is None else time.monotonic() + duration
+    pacer = G2TickPacer(jitter_s=jitter_ms / 1000.0) if tick_paced else None
     while not stop.is_set():
         if deadline is not None and time.monotonic() >= deadline:
             break
@@ -162,6 +166,8 @@ def run_g2(
                     except PoseError:
                         continue
                     pose = processor.process_g2(sample.quaternion)
+                    if pacer is not None:
+                        pacer.wait(sample.tick)
                     bridge.emit(pose, sample.tick)
         finally:
             try:

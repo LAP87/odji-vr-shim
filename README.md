@@ -109,6 +109,7 @@ options:
 | `--output-host`, `--output-port` | OpenTrack UDP destination (default `127.0.0.1:4242`; use port 4243 for `eyepiece-xr`) |
 | `--recenter` / `--no-recenter` | Auto-zero on first valid sample (default on for G2, off for G3/UDP) |
 | `--recenter-frame world\|body` | G2 quaternion delta frame (default `world`: `q*conj(q_ref)`; `body`: `conj(q_ref)*q`) |
+| `--tick-paced`, `--jitter-ms MS` | G2 only: pace output on the 3.84 MHz device-tick timeline with a jitter buffer (default 60 ms) to smooth bursty ADB arrivals |
 | `--invert-yaw`, `--invert-pitch`, `--invert-roll` | Flip output signs for axis calibration |
 | `--duration SECONDS` | Stop automatically (handy for tests) |
 | `--csv PATH` | Record every output pose as `host_s,yaw,pitch,roll` |
@@ -120,6 +121,12 @@ For a live bench readout/roll test:
 ```sh
 python3 -m odji_vr_shim g2 --g2-port 39531 --print-rate 2 --csv /tmp/g2_pose.csv --duration 25
 ```
+
+ADB/file flushes deliver G2 samples in bursts (up to ~47 ms in bench testing)
+while device ticks stay clean 200 Hz. Add `--tick-paced --jitter-ms 60` to
+schedule output on the device-tick timeline with a 60 ms jitter buffer; this
+reduces packet-timing variance at the cost of that buffer latency. Tune the
+buffer to cover observed host burst lateness.
 
 Send `SIGUSR1` to recenter while running. For G2, `SIGINT`/`SIGTERM` stop
 cleanly; the device helper and `adb forward` are separate processes.
@@ -194,6 +201,7 @@ This builds both G2 device binaries (`device/g2/out/gfly_shim` and
 |---|---|
 | `odji_vr_shim/pose.py` | Quaternion/Euler math, recentering, G2 line and OpenTrack packet codecs |
 | `odji_vr_shim/bridge.py` | G2 TCP and OpenTrack UDP input loops, shared UDP output, CSV/print capture |
+| `odji_vr_shim/pace.py` | Optional G2 device-tick output pacer (`G2TickPacer`) for burst smoothing |
 | `odji_vr_shim/cli.py` | `odji-vr-shim` command-line interface and signals |
 | `odji_vr_shim/gfly.py` | Offline GFLY `*.DAT` decoder (`summary`/`last`/`text`) |
 | `odji_vr_shim/axis_calibrate.py` | Guided physical axis/sign calibration over the G2 Q-line stream |
@@ -226,22 +234,31 @@ python3 -m unittest discover -s tests -p 'test_*.py' -v
 * **Capture tools:** a second G2 live smoke run with new `--print-rate 2 --csv`
   output delivered 400 UDP packets in 2.01 s (~199.4 Hz), printed 2 Hz pose
   lines and wrote 401 CSV lines (header + 400 samples).
-* **G2 characterization (bench, 2026-12-20):** 20 s bridge capture gave 3,999
-  samples (199.9 Hz); direct Q-line capture showed 199.9998 Hz device ticks,
-  quaternion norm `0.99999906..1.00000095`, gravity error mean 0.053° / max
-  0.164°, and raw stationary drift 0.841° over 15 s. A 330 s run with one held
-  `fg_pm` reference (`power/control=on`) produced 66,001 samples / 199.9998 Hz
-  with no tick gap >6 ms and ~0.47°/min raw yaw drift, while `runtime_usage`
-  stayed at 2 and ICC stayed OPEN. Host arrival is bursty (up to ~47 ms without
-  extra ADB load) despite clean device ticks.
+* **G2 characterization (bench, 2026-12-20/21):** 20 s bridge capture gave
+  3,999 samples (199.9 Hz); direct Q-line capture showed 199.9998 Hz device
+  ticks, quaternion norm `0.99999906..1.00000095`, gravity error mean 0.053° /
+  max 0.164°, and raw stationary drift 0.841° over 15 s. A 330 s run with one
+  held `fg_pm` reference (`power/control=on`) produced 66,001 samples /
+  199.9998 Hz with no tick gap >6 ms and ~0.47°/min raw yaw drift, while
+  `runtime_usage` stayed at 2 and ICC stayed OPEN. A further 95 s live capture
+  across the real 300 s `dji_glasses` timer with one extra fg_pm reference
+  observed `runtime_usage` drop 2 -> 1 at uptime 580-584 s while status stayed
+  active, ICC stayed OPEN, `GFLY048.DAT` grew continuously (same file index),
+  and the bridge delivered 19,001 samples (200.0 Hz, no host gap >47.2 ms).
+  Host arrival is bursty despite clean device ticks.
+* **Tick pacing live test (G2, 18 s per mode):** raw output had interval
+  stdev 5.54 ms, p99 18.58 ms, max 25.70 ms and 1,677/3,602 gaps <1 ms;
+  `--tick-paced --jitter-ms 60` gave stdev 0.606 ms, p99 5.14 ms, one 37.9 ms
+  gap; `--tick-paced --jitter-ms 100` gave stdev 0.332 ms, p99 5.14 ms,
+  max 18.36 ms and no gap >20 ms, all at ~200.0 Hz.
 * **G3 host loop (2026-12-20):** a clean-room fake protocol-v4 bridge drove the
   real `eyepiece-pc 0.4.0` -> `odji-vr-shim g3` at 100.0 Hz (503 poses / 5.020 s)
   and `odji-vr-shim` -> `eyepiece-xr` emitted valid 376-byte Monado packets.
   Actual G3 hardware remains stock/read-only and was not driven.
-* Offline suite: **25/25 tests pass**, including end-to-end fake G2 TCP,
+* Offline suite: **30/30 tests pass**, including end-to-end fake G2 TCP,
   G3/OpenTrack UDP input loops, CSV/print capture, the offline GFLY decoder,
-  axis-calibration math, the G2 Virtual Flight protocol codec and the G2
-  blackbox file-request/path-filter model.
+  axis-calibration math, the G2 Virtual Flight protocol codec, the G2
+  blackbox file-request/path-filter model and the tick pacer.
 
 ## Known limitations and licensing
 
