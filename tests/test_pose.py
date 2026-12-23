@@ -135,6 +135,11 @@ class ProcessorTests(unittest.TestCase):
         out_body = body.process_g2(q_cur)
         self.assertAlmostEqual(out_body.roll, 0.877, places=2)
         self.assertAlmostEqual(out_body.yaw, 0.0, places=1)
+        default = PoseProcessor(recenter=True)
+        self.assertEqual(default.recenter_frame, "body")
+        default.process_g2(q_ref)
+        out_default = default.process_g2(q_cur)
+        self.assertAlmostEqual(out_default.roll, out_body.roll, places=5)
         with self.assertRaises(ValueError):
             PoseProcessor(recenter_frame="bogus")
 

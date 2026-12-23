@@ -6,11 +6,13 @@ zero; angles are degrees with the eyepiece convention (positive yaw right,
 positive pitch up, positive roll right ear down).
 
 Goggles 2 orientation arrives from the GFLY 0x4A4D record as a Hamilton
-quaternion ``(w, x, y, z)``.  Recentering defaults to the world-frame delta
-``q_rel = q_current * conjugate(q_ref)`` so an upright yaw stays yaw even when
-the reference pose is tilted; ``--recenter-frame body`` selects the reference
-body-frame delta ``conjugate(q_ref) * q_current``.  The ZYX Euler extraction
-matches the formulas used by the G3 eyepiece bridge.
+quaternion ``(w, x, y, z)``.  Recentering defaults to the reference body-frame
+delta ``q_rel = conjugate(q_ref) * q_current``, which keeps head-relative yaw,
+pitch and roll independent of the reference yaw/tilt (verified physically on a
+G2 at a ~70 deg reference yaw).  ``--recenter-frame world`` selects the
+world-frame delta ``q_current * conjugate(q_ref)`` for gravity-aligned motion
+analysis; with a non-zero reference yaw it mixes pitch/roll.  The ZYX Euler
+extraction matches the formulas used by the G3 eyepiece bridge.
 """
 
 from __future__ import annotations
@@ -167,7 +169,7 @@ class PoseProcessor:
         yaw_sign: int = 1,
         pitch_sign: int = 1,
         roll_sign: int = 1,
-        recenter_frame: str = "world",
+        recenter_frame: str = "body",
     ) -> None:
         if recenter_frame not in ("world", "body"):
             raise ValueError("recenter_frame must be 'world' or 'body'")

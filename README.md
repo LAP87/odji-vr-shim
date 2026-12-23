@@ -25,9 +25,9 @@ G3: tinkerglass/eyepiece-pc --OpenTrack UDP------------> odji-vr-shim --+--> Ope
 ```
 
 The host bridge also provides quaternion recentering for G2 (default
-world-frame delta `q_rel = q_current * conjugate(q_ref)`, with
-`--recenter-frame body` for the reference-body delta `conjugate(q_ref) *
-q_current`), Euler recentering for UDP input, optional sign inversion
+reference-body delta `q_rel = conjugate(q_ref) * q_current`, with
+`--recenter-frame world` for the world-frame delta `q_current * conjugate(q_ref)`),
+Euler recentering for UDP input, optional sign inversion
 (`--invert-yaw`, `--invert-pitch`, `--invert-roll`) and recentering on
 `SIGUSR1`.
 
@@ -108,7 +108,7 @@ options:
 |---|---|
 | `--output-host`, `--output-port` | OpenTrack UDP destination (default `127.0.0.1:4242`; use port 4243 for `eyepiece-xr`) |
 | `--recenter` / `--no-recenter` | Auto-zero on first valid sample (default on for G2, off for G3/UDP) |
-| `--recenter-frame world\|body` | G2 quaternion delta frame (default `world`: `q*conj(q_ref)`; `body`: `conj(q_ref)*q`) |
+| `--recenter-frame body\|world` | G2 quaternion delta frame (default `body`: `conj(q_ref)*q`; `world`: `q*conj(q_ref)`) |
 | `--tick-paced`, `--jitter-ms MS` | G2 only: pace output on the 3.84 MHz device-tick timeline with a jitter buffer (default 60 ms) to smooth bursty ADB arrivals |
 | `--invert-yaw`, `--invert-pitch`, `--invert-roll` | Flip output signs for axis calibration |
 | `--duration SECONDS` | Stop automatically (handy for tests) |
@@ -251,6 +251,15 @@ python3 -m unittest discover -s tests -p 'test_*.py' -v
   `--tick-paced --jitter-ms 60` gave stdev 0.606 ms, p99 5.14 ms, one 37.9 ms
   gap; `--tick-paced --jitter-ms 100` gave stdev 0.332 ms, p99 5.14 ms,
   max 18.36 ms and no gap >20 ms, all at ~200.0 Hz.
+* **Physical axis/sign calibration (G2, 2026-12-23):** a 85 s live capture
+  (16,966 samples, 200.03 Hz, quaternion norms 1.0) with the headset at a
+  ~70° reference yaw gave body-frame deltas of **yaw +56.8°** for turning
+  right, **pitch +38.1°** for looking up and **roll +27.2°** for right-ear-down
+  tilt. The signs match the OpenTrack convention (`+yaw` right, `+pitch` up,
+  `+roll` right ear down); no `--invert-*` needed. The same data showed the
+  world-frame delta mixes a pure look-up into yaw/roll when reference yaw is
+  non-zero (pitch +38.1° became yaw -7.9°, pitch +15.4°, roll -35.2° in world
+  delta), so body-frame recentering is now the default.
 * **G3 host loop (2026-12-20):** a clean-room fake protocol-v4 bridge drove the
   real `eyepiece-pc 0.4.0` -> `odji-vr-shim g3` at 100.0 Hz (503 poses / 5.020 s)
   and `odji-vr-shim` -> `eyepiece-xr` emitted valid 376-byte Monado packets.
